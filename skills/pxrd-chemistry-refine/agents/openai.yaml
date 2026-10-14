@@ -1,0 +1,6 @@
+interface:
+  display_name: "PXRD Chemistry Refine"
+  short_description: "Audit full ligands and compare chemically constrained PXRD models"
+  default_prompt: "Use $pxrd-chemistry-refine to audit full-ligand coordination, compare PXRD candidates fairly, and refine the chemically preferred model."
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,6 @@
+numpy>=1.24
+scipy>=1.10
+pymatgen>=2024.1
+ase>=3.23
+networkx>=3.0
+PyYAML>=6.0

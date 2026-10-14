@@ -1,0 +1,13 @@
+# Refinement decisions
+
+1. Preserve the workbook/CIF, extract phase-specific profiles and record wavelength/axis provenance. Review complete source ligands before removing solvent; coordinated water/OH and framework H are not bulk solvent.
+2. Index candidate cells; compare single-phase Le Bail and justified residual-phase alternatives. Do not assign all weak peaks to distortion. Independently normalized phase scales are not quantitative mass fractions.
+3. Lock a profile-policy identifier with exact range, weights, background, broadening/asymmetry, PO and structural freedoms. Compare PO0/4/6 only when those orders suit the symmetry/data. A PO6 fit with many terms can conceal wrong intensities.
+4. Define the chemistry ledger before fitting: candidate_id, formula, charge, dehydration count, proton transfers, bond additions/removals, donor sets and allowed rigid/torsion/cell variables. Chemistry gates precede Rwp sorting.
+5. Generate complete candidates. Validate joint C–C/C–O/C–N distances and rigid-fragment internal shape against both a chemically reviewed reference and absolute plausible geometry. A low bonded-distance RMS can hide a single impossible bond; report maxima and the affected labels.
+6. Refine in stages. First background/scale, then shared peak shape, then selected PO. Use fixed-coordinate cell/zero refinement as a conservative option. Constrained coordinate optimization needs exact torsion or rigid-body kinematics plus strict joints, H connectivity, donor geometry and contact checks.
+7. Cross-validate the vacuum topology at available temperatures. An aggregate Rwp should be based on pooled weighted squared residuals, not an unweighted mean. A new topology should improve each phase as well as the pooled score (illustrative thresholds: ≥1 pp each and ≥2 pp pooled); set these before looking at results.
+8. Propagate admissible topology to each loaded phase; allow different cells and framework torsions. Fix total guest occupancy from uptake and formula mass with the correct Z; distinguish occupancy from number of independent positions.
+9. Re-audit exported coordinates. Cell refinement changes Cartesian bond lengths even when fractional coordinates are fixed. Roundtrip parser agreement establishes representation consistency, not chemical correctness. Inspect difference plots at high angles and near strong unmatched peaks.
+
+Outputs: chemistry.json; candidate_metrics.json; phase/region residual tables; difference profiles; final and alternative CIFs; reproducibility log. State whether the best result is solved, nonunique, or only chemically admissible. A preferred candidate is a starting point for further evidence, not a verified mechanism.
