@@ -21,8 +21,8 @@ def evaluate(data, bands=None, tolerance=0.05):
         raise ValueError("Missing required profile columns")
     x, observed, calculated = [np.asarray(data[k], dtype=float) for k in
                               ("two_theta_deg", "y_observed", "y_calculated")]
-    background = np.asarray(data.get("y_background", np.zeros_like(x)), dtype=float)
-    weights = np.asarray(data.get("weight", np.ones_like(x)), dtype=float)
+    background = np.asarray(data["y_background"], dtype=float) if "y_background" in data else np.zeros_like(x)
+    weights = np.asarray(data["weight"], dtype=float) if "weight" in data else np.ones_like(x)
     arrays = [x, observed, calculated, background, weights]
     if x.ndim != 1 or len(x) < 3 or any(a.shape != x.shape or not np.all(np.isfinite(a)) for a in arrays):
         raise ValueError("Profile columns must be equally sized finite 1D arrays")
@@ -33,21 +33,30 @@ def evaluate(data, bands=None, tolerance=0.05):
     clipped_obs, clipped_calc = np.maximum(net_obs, 0), np.maximum(net_calc, 0)
     op, _ = find_peaks(clipped_obs, prominence=0.02 * max(clipped_obs.max(), 1e-12))
     cp, _ = find_peaks(clipped_calc, prominence=0.02 * max(clipped_calc.max(), 1e-12))
-    strong = [i for i in op if clipped_obs[i] >= 0.1 * clipped_obs.max()]
-    errors = [float(np.min(np.abs(x[cp] - x[i]))) if len(cp) else None for i in strong]
+    strong = x[op[clipped_obs[op] >= 0.1 * clipped_obs.max()]]
+    if len(cp):
+        # Peaks are ordered. Only the two neighbours can be closest.
+        peaks = x[cp]
+        right = peaks.searchsorted(strong)
+        left = peaks[np.maximum(right - 1, 0)]
+        right = peaks[np.minimum(right, len(peaks) - 1)]
+        errors = np.minimum(np.abs(strong - left), np.abs(right - strong)).tolist()
+    else:
+        errors = [None] * len(strong)
     rows = []
     if bands:
         if len(bands) < 2 or any(b <= a for a, b in zip(bands, bands[1:])):
             raise ValueError("Band edges must be increasing")
         for n, (lo, hi) in enumerate(zip(bands, bands[1:])):
-            mask = (x >= lo) & (x <= hi if n == len(bands) - 2 else x < hi)
-            rows.append({"range": [lo, hi], "points": int(mask.sum()),
-                         "rwp_percent": rwp(observed[mask], calculated[mask], weights[mask])
-                         if np.sum(weights[mask] * observed[mask]**2) > 0 else None})
+            end = "right" if n == len(bands) - 2 else "left"
+            window = slice(x.searchsorted(lo), x.searchsorted(hi, side=end))
+            obs, w = observed[window], weights[window]
+            rows.append({"range": [lo, hi], "points": len(obs),
+                         "rwp_percent": rwp(obs, calculated[window], w) if np.sum(w * obs**2) > 0 else None})
     return {"rwp_percent": rwp(observed, calculated, weights), "net_correlation": corr,
             "weighting": "supplied" if "weight" in data else "constant one; comparative only",
             "strong_peak_count": len(strong),
-            "strong_peak_positions": [float(x[i]) for i in strong],
+            "strong_peak_positions": strong.tolist(),
             "strong_peak_errors": errors,
             "strong_peaks_matched": sum(e is not None and e <= tolerance for e in errors),
             "unmatched_calculated_peaks_absent": sum(e is None for e in errors),

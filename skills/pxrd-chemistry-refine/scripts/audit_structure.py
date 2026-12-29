@@ -59,12 +59,13 @@ def displacement(structure, i, j):
 def unwrap(structure, labels, graph, nodes):
     root = min(nodes)
     images = {root: np.zeros(3, dtype=int)}
-    for i, j in nx.bfs_edges(graph.subgraph(nodes), root):
+    subgraph = graph.subgraph(nodes)
+    for i, j in nx.bfs_edges(subgraph, root):
         _, image, _ = displacement(structure, labels[i], labels[j])
         images[j] = images[i] + image
     if set(images) != set(nodes):
         raise ValueError(f"Incomplete/disconnected ligand rooted at {root}")
-    for i, j in graph.subgraph(nodes).edges:
+    for i, j in subgraph.edges:
         _, image, _ = displacement(structure, labels[i], labels[j])
         if not np.array_equal(images[j] - images[i], image):
             raise ValueError("Organic component has lattice winding or ambiguous shortest-image bonds")
@@ -116,20 +117,21 @@ def audit(path, spec, reference=None):
         nodes = ligand["atoms"]
         if not nodes or not nx.is_connected(graph.subgraph(nodes)):
             raise ValueError("Each complete ligand must be connected")
-        if any(v not in nodes for u in nodes for v in graph.neighbors(u)):
+        members = set(nodes)
+        if any(v not in members for u in nodes for v in graph.neighbors(u)):
             raise ValueError("An organic bond crosses declared ligand identities")
         images, cart = unwrap(structure, labels, graph, nodes)
         counts = Counter(structure[labels[n]].specie.symbol for n in nodes)
         ligand_rows.append({"id": ligand["id"], "type": ligand["type"], "formula_counts": dict(counts),
                             "root": min(nodes), "atom_count": len(nodes)})
-        for name in nodes:
-            ligand_of[name] = ligand
-            images_of[name] = images[name]
-            carts[name] = cart[name]
+        ligand_of.update(dict.fromkeys(nodes, ligand))
+        images_of.update(images)
+        carts.update(cart)
     coordination, unexpected = [], []
     declarations = {row["metal"]: row for row in spec["coordination"]}
     if len(declarations) != len(spec["coordination"]) or set(declarations) != set(metals):
         raise ValueError("Declare coordination for every metal exactly once")
+    candidates = [n for n in assigned if structure[labels[n]].specie.symbol in {"N", "O"}]
     for metal, row in declarations.items():
         donors = row["donors"]
         if len(donors) != len(set(donors)) or not set(donors) <= set(assigned):
@@ -150,17 +152,18 @@ def audit(path, spec, reference=None):
                                "distance": d, "image": image.tolist(), "ligand_id": ligand["id"],
                                "ligand_type": ligand["type"], "ligand_image": whole_image.tolist(),
                                "passed": lo <= d <= hi})
+        norms = [np.linalg.norm(v) for v in vectors]
         angles = []
         for i in range(len(vectors)):
             for j in range(i + 1, len(vectors)):
-                cosine = np.dot(vectors[i], vectors[j]) / (np.linalg.norm(vectors[i]) * np.linalg.norm(vectors[j]))
+                cosine = np.dot(vectors[i], vectors[j]) / (norms[i] * norms[j])
                 angles.append(float(np.degrees(np.arccos(np.clip(cosine, -1, 1)))))
         coordination.append({"metal": metal, "coordination_number": len(donors),
                              "donors": donor_rows, "angles_degree": angles,
                              "ligand_type_count": len({r["ligand_type"] for r in donor_rows}),
                              "whole_ligand_image_count": len(molecule_keys)})
-        for name in assigned:
-            if name in donors or structure[labels[name]].specie.symbol not in {"N", "O"}:
+        for name in candidates:
+            if name in donors:
                 continue
             d, image, _ = displacement(structure, labels[metal], labels[name])
             if d <= spec.get("secondary_cutoff", 3.5):
