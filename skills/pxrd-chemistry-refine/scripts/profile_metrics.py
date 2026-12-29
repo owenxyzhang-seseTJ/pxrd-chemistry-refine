@@ -16,31 +16,29 @@ def rwp(observed, calculated, weights):
 
 
 def evaluate(data, bands=None, tolerance=0.05):
-    required = {"two_theta_deg", "y_observed", "y_calculated"}
-    if not required <= set(data):
+    required = ("two_theta_deg", "y_observed", "y_calculated")
+    if not all(k in data for k in required):
         raise ValueError("Missing required profile columns")
-    x, observed, calculated = [np.asarray(data[k], dtype=float) for k in
-                              ("two_theta_deg", "y_observed", "y_calculated")]
+    x, observed, calculated = (np.asarray(data[k], dtype=float) for k in required)
     background = np.asarray(data["y_background"], dtype=float) if "y_background" in data else np.zeros_like(x)
     weights = np.asarray(data["weight"], dtype=float) if "weight" in data else np.ones_like(x)
     arrays = [x, observed, calculated, background, weights]
     if x.ndim != 1 or len(x) < 3 or any(a.shape != x.shape or not np.all(np.isfinite(a)) for a in arrays):
         raise ValueError("Profile columns must be equally sized finite 1D arrays")
-    if np.any(np.diff(x) <= 0) or np.any(weights < 0) or not np.any(weights > 0):
+    if np.any(x[1:] <= x[:-1]) or np.any(weights < 0) or not np.any(weights > 0):
         raise ValueError("Increasing angles and nonnegative, nonzero weights required")
     net_obs, net_calc = observed - background, calculated - background
     corr = float(np.corrcoef(net_obs, net_calc)[0, 1]) if np.std(net_obs) > 0 and np.std(net_calc) > 0 else None
     clipped_obs, clipped_calc = np.maximum(net_obs, 0), np.maximum(net_calc, 0)
-    op, _ = find_peaks(clipped_obs, prominence=0.02 * max(clipped_obs.max(), 1e-12))
+    obs_max = clipped_obs.max()
+    op, _ = find_peaks(clipped_obs, prominence=0.02 * max(obs_max, 1e-12))
     cp, _ = find_peaks(clipped_calc, prominence=0.02 * max(clipped_calc.max(), 1e-12))
-    strong = x[op[clipped_obs[op] >= 0.1 * clipped_obs.max()]]
+    strong = x[op[clipped_obs[op] >= 0.1 * obs_max]]
     if len(cp):
-        # Peaks are ordered. Only the two neighbours can be closest.
-        peaks = x[cp]
-        right = peaks.searchsorted(strong)
-        left = peaks[np.maximum(right - 1, 0)]
-        right = peaks[np.minimum(right, len(peaks) - 1)]
-        errors = np.minimum(np.abs(strong - left), np.abs(right - strong)).tolist()
+        # Infinite end points let the same nearest-neighbour rule cover both tails.
+        peaks = np.concatenate(([-np.inf], x[cp], [np.inf]))
+        i = peaks.searchsorted(strong)
+        errors = np.minimum(strong - peaks[i - 1], peaks[i] - strong).tolist()
     else:
         errors = [None] * len(strong)
     rows = []
@@ -49,7 +47,7 @@ def evaluate(data, bands=None, tolerance=0.05):
             raise ValueError("Band edges must be increasing")
         for n, (lo, hi) in enumerate(zip(bands, bands[1:])):
             end = "right" if n == len(bands) - 2 else "left"
-            window = slice(x.searchsorted(lo), x.searchsorted(hi, side=end))
+            window = slice(0) if np.isnan(hi) else slice(x.searchsorted(lo), x.searchsorted(hi, side=end))
             obs, w = observed[window], weights[window]
             rows.append({"range": [lo, hi], "points": len(obs),
                          "rwp_percent": rwp(obs, calculated[window], w) if np.sum(w * obs**2) > 0 else None})
